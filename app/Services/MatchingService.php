@@ -66,8 +66,17 @@ class MatchingService
                 'internship_id' => $scoreData['internship']->id,
                 'compatibility_score' => $scoreData['compatibility_score'],
                 'rank' => $scoreData['rank'],
+                'status' => 'pending', // Default status for new matches
             ]);
         }
+    }
+
+    /**
+     * Update existing student matches to have default status if null
+     */
+    public function updateExistingMatchesStatus(): void
+    {
+        StudentMatch::whereNull('status')->update(['status' => 'pending']);
     }
 
     /**
@@ -79,11 +88,18 @@ class MatchingService
             ->with(['internship.hte:id,company_name', 'internship.subcategoryWeights.subcategory'])
             ->orderBy('compatibility_score', 'desc')
             ->get()
+            ->filter(function ($match) {
+                // Filter out internships with no available slots
+                $availableSlots = $match->internship->slot_count - 
+                    $match->internship->studentPlacements()->where('status', 'approved')->count();
+                return $availableSlots > 0;
+            })
             ->map(function ($match) {
                 return [
                     'internship' => $match->internship,
                     'compatibility_score' => $match->compatibility_score,
                     'rank' => $match->rank,
+                    'status' => $match->status,
                 ];
             });
     }
@@ -112,13 +128,20 @@ class MatchingService
                   ->select('student_matches.*');
         }
 
-        return $query->get()->map(function ($match) {
-            return [
-                'internship' => $match->internship,
-                'compatibility_score' => $match->compatibility_score,
-                'rank' => $match->rank,
-            ];
-        });
+        return $query->get()
+            ->filter(function ($match) {
+                // Filter out internships with no available slots
+                $availableSlots = $match->internship->slot_count - 
+                    $match->internship->studentPlacements()->where('status', 'approved')->count();
+                return $availableSlots > 0;
+            })
+            ->map(function ($match) {
+                return [
+                    'internship' => $match->internship,
+                    'compatibility_score' => $match->compatibility_score,
+                    'rank' => $match->rank,
+                ];
+            });
     }
 
     /**
@@ -167,8 +190,14 @@ class MatchingService
         return StudentMatch::where('student_id', $student->id)
             ->with(['internship.hte:id,company_name', 'internship.subcategoryWeights.subcategory'])
             ->orderBy('rank')
-            ->limit($limit)
             ->get()
+            ->filter(function ($match) {
+                // Filter out internships with no available slots
+                $availableSlots = $match->internship->slot_count - 
+                    $match->internship->studentPlacements()->where('status', 'approved')->count();
+                return $availableSlots > 0;
+            })
+            ->take($limit)
             ->map(function ($match) {
                 return [
                     'internship' => $match->internship,
